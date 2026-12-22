@@ -1,0 +1,9 @@
+{
+  // Mounted read-only in both containers, because workspace settings win over
+  // others and can point VS Code at programs to run. Edit from the host.
+  "git.autoRepositoryDetection": false,
+  "git.openRepositoryInParentFolders": "never",
+  "git.terminalAuthentication": false,
+  "git.useIntegratedAskPass": false,
+  "github.gitAuthentication": false
+}

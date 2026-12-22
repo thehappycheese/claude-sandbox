@@ -1,0 +1,137 @@
+# claude  -> proxy-claude -> internet    Claude Code. VS Code never enters it.
+# editor  -> proxy-editor -> internet    What VS Code attaches to.
+#
+# The two share only the workspace folder. No common network, process
+# namespace, /tmp, or home directory.
+name: ${SANDBOX_NAME:-claude-sandbox}
+
+x-hardening: &hardening
+  init: true
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-proxy: &proxy
+  <<: *hardening
+  build: ./proxy
+  read_only: true
+  tmpfs: ["/run/squid:uid=13,gid=13,mode=0700", "/tmp"]
+  mem_limit: 512m
+  pids_limit: 100
+  healthcheck:
+    # Is anything listening on port 3128 (0x0C38)? Avoids noise in the egress log.
+    test: ["CMD-SHELL", "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -q ':0C38 .* 0A '"]
+    interval: 2s
+    timeout: 2s
+    retries: 20
+
+x-internal: &internal
+  driver: bridge
+  internal: true          # no route to the internet
+  enable_ipv6: false
+  driver_opts:
+    # Also remove the host's own address from the bridge, so containers cannot
+    # reach services listening on the host. Needs Docker Engine 28 or newer.
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+services:
+  claude:
+    <<: *hardening
+    build:
+      context: .
+      target: claude
+      args: { DEV_UID: "${DEV_UID:-1000}", DEV_GID: "${DEV_GID:-1000}" }
+    # Strongest upgrade against kernel exploits: install gVisor, then uncomment.
+    # runtime: runsc
+    command: ["sleep", "infinity"]
+    read_only: true
+    tmpfs:
+      - /tmp:nosuid,nodev,size=2g
+      - /home/dev:uid=${DEV_UID:-1000},gid=${DEV_GID:-1000},mode=0700,nosuid,nodev,size=2g
+    mem_limit: 8g
+    cpu_shares: 512       # yields to the rest of your machine when busy
+    pids_limit: 1024
+    networks: [claude-net]
+    dns: ["127.0.0.1"]    # external names never resolve here; only the proxy does DNS
+    environment:
+      HTTP_PROXY: http://proxy-claude:3128
+      HTTPS_PROXY: http://proxy-claude:3128
+      http_proxy: http://proxy-claude:3128
+      https_proxy: http://proxy-claude:3128
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
+      CLAUDE_CONFIG_DIR: /home/dev/.claude
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      CLAUDE_CODE_DISABLE_ARTIFACT: "1"
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      DISABLE_AUTOUPDATER: "1"
+      GIT_OPTIONAL_LOCKS: "0"
+    volumes:
+      - ..:/workspace
+      # Paths that other programs execute or trust. Read-only for Claude.
+      - ./:/workspace/.devcontainer:ro
+      - ../.vscode:/workspace/.vscode:ro
+      - type: bind
+        source: ../.git
+        target: /workspace/.git
+        read_only: true   # set to false to let Claude commit (see README)
+        bind: { create_host_path: false }
+      # Holds the Claude login token.
+      - claude-config:/home/dev/.claude
+    depends_on:
+      proxy-claude: { condition: service_healthy }
+
+  proxy-claude:
+    <<: *proxy
+    networks: [claude-net, claude-egress]
+    volumes:
+      - ./proxy/allow-claude.txt:/etc/squid/allowlist.txt:ro
+
+  editor:
+    <<: *hardening
+    build:
+      context: .
+      target: editor
+      args: { DEV_UID: "${DEV_UID:-1000}", DEV_GID: "${DEV_GID:-1000}" }
+    command: ["sleep", "infinity"]
+    mem_limit: 8g
+    cpu_shares: 512       # yields to the rest of your machine when busy
+    pids_limit: 2048
+    networks: [editor-net]
+    dns: ["127.0.0.1"]
+    environment:
+      HTTP_PROXY: http://proxy-editor:3128
+      HTTPS_PROXY: http://proxy-editor:3128
+      http_proxy: http://proxy-editor:3128
+      https_proxy: http://proxy-editor:3128
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
+      # Repository config can make git run programs. These override it.
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
+      GIT_CONFIG_KEY_2: safe.bareRepository
+      GIT_CONFIG_VALUE_2: explicit
+    volumes:
+      - ..:/workspace
+      - ./:/workspace/.devcontainer:ro
+      - ../.vscode:/workspace/.vscode:ro
+    depends_on:
+      proxy-editor: { condition: service_healthy }
+
+  proxy-editor:
+    <<: *proxy
+    networks: [editor-net, editor-egress]
+    volumes:
+      - ./proxy/allow-editor.txt:/etc/squid/allowlist.txt:ro
+
+networks:
+  claude-net: *internal
+  editor-net: *internal
+  claude-egress: {}
+  editor-egress: {}
+
+volumes:
+  claude-config:

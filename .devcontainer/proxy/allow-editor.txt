@@ -1,0 +1,7 @@
+# What the VS Code container may reach: server download and extensions only.
+update.code.visualstudio.com
+vscode.download.prss.microsoft.com
+.vscode-cdn.net
+marketplace.visualstudio.com
+.gallery.vsassets.io
+.gallerycdn.vsassets.io

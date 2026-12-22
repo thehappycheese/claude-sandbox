@@ -1,0 +1,61 @@
+FROM ubuntu:24.04 AS base
+ARG DEV_UID=1000
+ARG DEV_GID=1000
+# Add your project's toolchain here (nodejs, build-essential, ...). There is no
+# root and no apt at runtime, by design.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl git jq less procps python3 ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+# Drop the stock `ubuntu` user (uid 1000) and every setuid/setgid bit.
+RUN (userdel -r ubuntu 2>/dev/null || true) \
+ && groupadd -o -g "$DEV_GID" dev \
+ && useradd -o -m -u "$DEV_UID" -g "$DEV_GID" -s /bin/bash dev \
+ && git config --system --add safe.directory /workspace \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+WORKDIR /workspace
+
+# Fetches the same package npm would, but pinned by hash and with no Node.js
+# or install scripts involved.
+FROM base AS claude-download
+ARG CLAUDE_VERSION=2.1.355
+ARG SHA512_X64=CSrXimA9mQr3AwlocgHq2Z0lIgEx23ISql434RXyrbVCVShcg5UWKJc0whjK9r5rrqsnTHjNV8lUPGOm6u+tjQ==
+ARG SHA512_ARM64=gNPofWp8akdE9/EkbIW+KE+Ib1lLcmmFZ0DatuU1LU4JxlPlVY8omN4Oxq/JfhqzUgCao64spdrxzQCP3jqxag==
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) a=x64;   want="$SHA512_X64" ;; \
+      arm64) a=arm64; want="$SHA512_ARM64" ;; \
+      *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    p="claude-code-linux-$a"; \
+    curl -fsSL -o /tmp/c.tgz "https://registry.npmjs.org/@anthropic-ai/$p/-/$p-$CLAUDE_VERSION.tgz"; \
+    got="$(sha512sum /tmp/c.tgz | cut -d' ' -f1 | python3 -c 'import sys,base64;print(base64.b64encode(bytes.fromhex(sys.stdin.read().strip())).decode())')"; \
+    [ "$got" = "$want" ] || { echo "HASH MISMATCH: got $got" >&2; exit 1; }; \
+    tar -xzf /tmp/c.tgz -C /tmp package/claude; \
+    install -m 0755 /tmp/package/claude /usr/local/bin/claude
+
+FROM node:24-bookworm-slim AS js-tools
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN npm install -g --ignore-scripts typescript@5.9.3 playwright@1.56.1 \
+ && playwright install --only-shell chromium
+
+FROM base AS claude
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers NODE_PATH=/usr/local/lib/node_modules
+COPY --from=js-tools /usr/local/bin/node /usr/local/bin/node
+COPY --from=js-tools /usr/local/lib/node_modules/typescript /usr/local/lib/node_modules/typescript
+COPY --from=js-tools /usr/local/lib/node_modules/playwright /usr/local/lib/node_modules/playwright
+COPY --from=js-tools /opt/browsers /opt/browsers
+RUN ln -s ../lib/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
+ && ln -s ../lib/node_modules/playwright/cli.js /usr/local/bin/playwright \
+ && playwright install-deps chromium \
+ && rm -rf /var/lib/apt/lists/* \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+
+COPY --from=claude-download /usr/local/bin/claude /usr/local/bin/claude
+COPY managed-settings.json /etc/claude-code/managed-settings.json
+RUN chmod 0644 /etc/claude-code/managed-settings.json \
+ && install -d -o dev -g dev -m 0700 /home/dev/.claude
+USER dev
+
+FROM base AS editor
+USER dev

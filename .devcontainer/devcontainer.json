@@ -1,0 +1,28 @@
+{
+  // VS Code attaches to `editor`. Claude Code runs in the separate `claude`
+  // service. Do not install the Claude Code extension or CLI in this one.
+  "name": "sandbox editor (Claude runs elsewhere)",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "editor",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "dev",
+  "updateRemoteUserUID": false,
+  "shutdownAction": "stopCompose",
+  "remoteEnv": { "SSH_AUTH_SOCK": "", "GPG_AGENT_INFO": "" },
+  "customizations": {
+    "vscode": {
+      "extensions": [],
+      "settings": {
+        // Also put these three in your own VS Code user settings (see README).
+        "dev.containers.copyGitConfig": false,
+        "dev.containers.gitCredentialHelperConfigLocation": "none",
+        "dev.containers.dockerCredentialHelper": false,
+        "remote.autoForwardPorts": false,
+        "remote.restoreForwardedPorts": false,
+        "task.allowAutomaticTasks": "off",
+        "extensions.autoUpdate": false,
+        "telemetry.telemetryLevel": "off"
+      }
+    }
+  }
+}

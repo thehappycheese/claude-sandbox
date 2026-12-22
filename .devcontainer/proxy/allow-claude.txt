@@ -1,0 +1,13 @@
+# What the claude container may reach. One name per line; a leading dot also
+# matches subdomains. Every entry is a possible way for data to leave.
+# Apply changes:  docker compose -f .devcontainer/docker-compose.yml restart proxy-claude
+api.anthropic.com
+platform.claude.com
+claude.ai
+
+# Package registries. Uncomment only what you need.
+#registry.npmjs.org
+#pypi.org
+#files.pythonhosted.org
+
+# Avoid github.com: anyone can receive a push there, so it is an easy exit.
