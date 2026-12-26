@@ -1,0 +1,2 @@
+# These run in Linux containers, so keep LF endings on Windows clones too.
+* text=auto eol=lf

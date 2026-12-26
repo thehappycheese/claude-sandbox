@@ -15,9 +15,11 @@ your machine. So Claude runs in a container VS Code never enters.
 Needs Docker Engine 28 or newer (`docker version`), a current Docker Compose v2,
 and the VS Code Dev Containers extension.
 
-1. Unzip into an empty folder and run `git init` there. The stack refuses to
-   start without a `.git` folder.
-2. Native Linux: if `id -u` is not 1000, edit `.devcontainer/.env`.
+1. Create a repository with GitHub's **Use this template** button and clone it.
+2. From the folder, run `sh .devcontainer/setup.sh`. It asks for a name (default:
+   the folder's name) and writes `.devcontainer/.env`, which git ignores. Nothing
+   starts until that file exists. On Windows, use Git Bash or WSL, or copy
+   `.env.example` to `.env` and fill it in.
 3. Add this to your VS Code **user** settings:
 
    ```json
@@ -53,16 +55,34 @@ VS Code, run `docker compose -f .devcontainer/docker-compose.yml up -d --build`.
 - Edit `.devcontainer/` and `.vscode/` from your machine. They are read-only in
   both containers.
 
+## What is installed
+
+Both containers have git, curl, jq, ripgrep, Python 3 and esbuild. Claude's also
+has Node.js, `tsc`, and Playwright with headless Chromium.
+
+Neither has npm. Claude still has `curl`, so what really stops it fetching
+packages is the proxy: keep the registries in `proxy/allow-claude.txt` commented
+out.
+
+Scripts outside a project's own `node_modules` must use `require("playwright")`;
+Node.js ignores the global folder for `import`. To check that Chromium starts:
+
+```
+docker compose -f .devcontainer/docker-compose.yml exec claude node -e 'require("playwright").chromium.launch().then(b=>{console.log("ok",b.version());return b.close()})'
+```
+
 ## Everyday changes
 
 | To do this | Change this |
 | --- | --- |
 | Allow Claude another domain | `proxy/allow-claude.txt`, then restart `proxy-claude` |
 | See what Claude connected to | `docker compose -f .devcontainer/docker-compose.yml logs -f proxy-claude` |
-| Add a language or tool | the `apt-get install` list in `Dockerfile`, then rebuild |
+| Add a language or tool | the `apt-get install` list in `Dockerfile` (both containers), then rebuild |
+| Change the Node.js tools | the `js-tools` stage in `Dockerfile`. A new package also needs its own `COPY` line in the `claude` stage |
+| Rebuild Claude's container, keeping its login and history | `docker compose -f .devcontainer/docker-compose.yml up -d --build --no-deps claude` |
 | Let Claude commit | `read_only: false` on the `.git` mount. Claude can then plant git hooks, which run if you use git on your machine |
 | Update Claude Code | `CLAUDE_VERSION` and both hashes in `Dockerfile`, then rebuild |
-| Delete Claude's login | `docker compose -f .devcontainer/docker-compose.yml down -v` |
+| Delete Claude's login **and session history** | `docker compose -f .devcontainer/docker-compose.yml down -v` |
 
 Version and hash for an update (repeat with `arm64`):
 
@@ -70,7 +90,9 @@ Version and hash for an update (repeat with `arm64`):
 curl -s https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/latest | jq -r '.version, .dist.integrity'
 ```
 
-Leave the `sha512-` prefix off when you paste the hash.
+Leave the `sha512-` prefix off when you paste the hash. esbuild works the same
+way, with the package `@esbuild/linux-x64`. Only its command line is installed;
+`import "esbuild"` in a Node.js script needs the npm package.
 
 ## Going further
 

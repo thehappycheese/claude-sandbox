@@ -3,7 +3,10 @@
 #
 # The two share only the workspace folder. No common network, process
 # namespace, /tmp, or home directory.
-name: ${SANDBOX_NAME:-claude-sandbox}
+#
+# No default on purpose: two projects with the same name would share containers
+# and Claude's login and history.
+name: ${SANDBOX_NAME:?not set. Run "sh .devcontainer/setup.sh" on your machine first}
 
 x-hardening: &hardening
   init: true
