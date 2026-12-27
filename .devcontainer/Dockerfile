@@ -51,7 +51,8 @@ RUN set -eu; \
     tar -xzf /tmp/e.tgz -C /tmp package/bin/esbuild; \
     install -m 0755 /tmp/package/bin/esbuild /usr/local/bin/esbuild
 
-# Node.js tools for Claude. npm is used here, at build time, and left behind.
+# Node.js tools for both containers (Playwright goes to Claude's only). npm is
+# used here, at build time, and left behind.
 FROM node:24-bookworm-slim AS js-tools
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN npm install -g --ignore-scripts typescript@5.9.3 playwright@1.56.1 \
@@ -78,5 +79,9 @@ RUN chmod 0644 /etc/claude-code/managed-settings.json \
 USER dev
 
 FROM base AS editor
+# As above: node without npm, npx or corepack.
+COPY --from=js-tools /usr/local/bin/node /usr/local/bin/node
+COPY --from=js-tools /usr/local/lib/node_modules/typescript /usr/local/lib/node_modules/typescript
+RUN ln -s ../lib/node_modules/typescript/bin/tsc /usr/local/bin/tsc
 COPY --from=esbuild-download /usr/local/bin/esbuild /usr/local/bin/esbuild
 USER dev

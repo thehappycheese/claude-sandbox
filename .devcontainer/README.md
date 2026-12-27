@@ -57,8 +57,8 @@ VS Code, run `docker compose -f .devcontainer/docker-compose.yml up -d --build`.
 
 ## What is installed
 
-Both containers have git, curl, jq, ripgrep, Python 3 and esbuild. Claude's also
-has Node.js, `tsc`, and Playwright with headless Chromium.
+Both containers have git, curl, jq, ripgrep, Python 3, Node.js, `tsc` and
+esbuild. Claude's also has Playwright with headless Chromium.
 
 Neither has npm. Claude still has `curl`, so what really stops it fetching
 packages is the proxy: keep the registries in `proxy/allow-claude.txt` commented
