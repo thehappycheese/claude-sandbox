@@ -26,9 +26,15 @@ name="$(clean "${name:-$default}")"
 uid=1000 gid=1000
 if [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ]; then uid="$(id -u)" gid="$(id -g)"; fi
 
+# Claude's VM needs /dev/kvm. Docker Desktop has its own, so ask Docker if this
+# machine does not show one.
+kvm="$(stat -c %g /dev/kvm 2>/dev/null || docker run --rm --device /dev/kvm ubuntu:24.04 stat -c %g /dev/kvm 2>/dev/null || true)"
+kvm="$(printf '%s' "$kvm" | tr -d '\r')"
+[ -n "$kvm" ] || { echo "No /dev/kvm. Claude's VM needs hardware virtualization: see the README." >&2; exit 1; }
+
 [ -e ../.git ] || git init -q ..
 
-printf 'SANDBOX_NAME=%s\nDEV_UID=%s\nDEV_GID=%s\n' "$name" "$uid" "$gid" > .env
+printf 'SANDBOX_NAME=%s\nDEV_UID=%s\nDEV_GID=%s\nKVM_GID=%s\n' "$name" "$uid" "$gid" "$kvm" > .env
 echo "Wrote .devcontainer/.env:"
 sed 's/^/  /' .env
 if [ -n "$old" ] && [ "$old" != "$name" ]; then

@@ -58,25 +58,68 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN npm install -g --ignore-scripts typescript@5.9.3 playwright@1.56.1 \
  && playwright install --only-shell chromium
 
-FROM base AS claude
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers NODE_PATH=/usr/local/lib/node_modules
+# What Claude sees: the root filesystem of its VM. Add Claude-only tools here.
+FROM base AS claude-guest
 # Only node itself is copied, so there is no npm, npx or corepack here.
 COPY --from=js-tools /usr/local/bin/node /usr/local/bin/node
 COPY --from=js-tools /usr/local/lib/node_modules/typescript /usr/local/lib/node_modules/typescript
 COPY --from=js-tools /usr/local/lib/node_modules/playwright /usr/local/lib/node_modules/playwright
 COPY --from=js-tools /opt/browsers /opt/browsers
 # install-deps adds Chromium's system libraries, so clear setuid bits again.
+# sshd refuses locked accounts, hence the `*` password, which matches nothing.
 RUN ln -s ../lib/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
  && ln -s ../lib/node_modules/playwright/cli.js /usr/local/bin/playwright \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends iproute2 kmod openssh-server tini \
+ && rm -f /etc/ssh/ssh_host_* \
+ && usermod -p '*' dev \
  && playwright install-deps chromium \
  && rm -rf /var/lib/apt/lists/* \
  && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY --from=esbuild-download /usr/local/bin/esbuild /usr/local/bin/esbuild
 COPY --from=claude-download /usr/local/bin/claude /usr/local/bin/claude
 COPY managed-settings.json /etc/claude-code/managed-settings.json
-RUN chmod 0644 /etc/claude-code/managed-settings.json \
+COPY vm/guest-init.sh /usr/local/lib/sandbox/guest-init
+COPY vm/sshd_config /usr/local/lib/sandbox/sshd_config
+RUN chmod 0644 /etc/claude-code/managed-settings.json /usr/local/lib/sandbox/sshd_config \
+ && chmod 0755 /usr/local/lib/sandbox/guest-init
+
+# Packs that filesystem into a read-only disk image, next to Ubuntu's kernel.
+# Only two drivers are not built in; no other kernel module is included.
+FROM ubuntu:24.04 AS vm-image
+RUN set -eu; \
+    [ "$(dpkg --print-architecture)" = amd64 ] || { echo "The VM needs an x86-64 machine." >&2; exit 1; }; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends squashfs-tools zstd; \
+    image="$(apt-cache depends linux-image-virtual | sed -n 's/.*Depends: \(linux-image-[0-9].*\)/\1/p')"; \
+    mkdir -p /kernel /out /modules; cd /kernel; \
+    apt-get -o APT::Sandbox::User=root download "$image" "linux-modules-${image#linux-image-}"; \
+    for deb in *.deb; do dpkg-deb -x "$deb" .; done; \
+    install -m 0444 boot/vmlinuz-* /out/vmlinuz; \
+    for m in virtiofs virtio-rng; do zstd -qd "$(find . -name "$m.ko.zst")" -o "/modules/$m.ko"; done
+COPY --from=claude-guest / /guest
+RUN set -eu; \
+    mkdir -p /guest/proc /guest/sys /guest/dev /guest/run /guest/tmp /guest/usr/local/lib/sandbox/modules; \
+    cp /modules/*.ko /guest/usr/local/lib/sandbox/modules/; \
+    echo sandbox > /guest/etc/hostname; \
+    echo "127.0.0.1 localhost sandbox" > /guest/etc/hosts; \
+    echo "nameserver 10.0.2.3" > /guest/etc/resolv.conf; \
+    mksquashfs /guest /out/guest.squashfs -comp zstd -Xcompression-level 6 -no-progress -quiet; \
+    chmod 0444 /out/guest.squashfs
+
+# The container itself: QEMU and a way in. Claude's binary is only in the VM.
+FROM base AS claude
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssh-client qemu-system-x86 virtiofsd \
+ && rm -rf /var/lib/apt/lists/* \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
  && install -d -o dev -g dev -m 0700 /home/dev/.claude
+COPY --from=vm-image /out/ /usr/local/share/sandbox/
+COPY vm/start.sh /usr/local/bin/vm-start
+COPY vm/vm.sh /usr/local/bin/vm
+RUN chmod 0755 /usr/local/bin/vm-start /usr/local/bin/vm && ln -s vm /usr/local/bin/claude
 USER dev
+CMD ["vm-start"]
 
 FROM base AS editor
 # As above: node without npm, npx or corepack.

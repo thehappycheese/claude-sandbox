@@ -1,0 +1,16 @@
+# SSH server inside the VM. Only the claude container can reach it.
+HostKey /run/sshd/host_key
+AuthorizedKeysFile /run/sshd/authorized_keys
+AllowUsers dev
+AuthenticationMethods publickey
+UsePAM no
+UseDNS no
+PidFile none
+LogLevel ERROR
+PrintMotd no
+PrintLastLog no
+DisableForwarding yes
+ForceCommand exec setpriv --no-new-privs /bin/bash -c "$SSH_ORIGINAL_COMMAND"
+# Dockerfile ENV lines do not reach the VM. Set variables here, or under
+# `environment` in docker-compose.yml.
+SetEnv PLAYWRIGHT_BROWSERS_PATH=/opt/browsers NODE_PATH=/usr/local/lib/node_modules

@@ -1,4 +1,5 @@
-# claude  -> proxy-claude -> internet    Claude Code. VS Code never enters it.
+# claude  -> proxy-claude -> internet    A QEMU virtual machine with Claude Code
+#                                        in it. VS Code never enters it.
 # editor  -> proxy-editor -> internet    What VS Code attaches to.
 #
 # The two share only the workspace folder. No common network, process
@@ -44,19 +45,24 @@ services:
       context: .
       target: claude
       args: { DEV_UID: "${DEV_UID:-1000}", DEV_GID: "${DEV_GID:-1000}" }
-    # Strongest upgrade against kernel exploits: install gVisor, then uncomment.
-    # runtime: runsc
-    command: ["sleep", "infinity"]
+    devices: ["/dev/kvm"]
+    group_add: ["${KVM_GID:?not set. Run sh .devcontainer/setup.sh on your machine again}"]
     read_only: true
     tmpfs:
-      - /tmp:nosuid,nodev,size=2g
-      - /home/dev:uid=${DEV_UID:-1000},gid=${DEV_GID:-1000},mode=0700,nosuid,nodev,size=2g
-    mem_limit: 8g
+      - /tmp:nosuid,nodev,size=64m
+      - /run/vm:uid=${DEV_UID:-1000},gid=${DEV_GID:-1000},mode=0700,nosuid,nodev,noexec,size=1m
+      # Folders in the repository that Claude should see as empty (see "How to mask
+      # folders in the repository" in the README). Keep the `ro`.
+      # - /workspace/levels:ro,size=4k
+    mem_limit: 8g         # keep above VM_MEMORY: QEMU itself needs some too
     cpu_shares: 512       # yields to the rest of your machine when busy
     pids_limit: 1024
     networks: [claude-net]
     dns: ["127.0.0.1"]    # external names never resolve here; only the proxy does DNS
     environment:
+      VM_MEMORY: 6G
+      VM_CPUS: "4"
+      # Everything below is passed on to the VM.
       HTTP_PROXY: http://proxy-claude:3128
       HTTPS_PROXY: http://proxy-claude:3128
       http_proxy: http://proxy-claude:3128
