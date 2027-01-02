@@ -5,5 +5,6 @@
   "git.openRepositoryInParentFolders": "never",
   "git.terminalAuthentication": false,
   "git.useIntegratedAskPass": false,
-  "github.gitAuthentication": false
+  "github.gitAuthentication": false,
+  "window.title": "${remoteName}${separator}${dirty}${activeEditorShort}",
 }
