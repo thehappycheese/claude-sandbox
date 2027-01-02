@@ -1,7 +1,7 @@
 {
   // VS Code attaches to `editor`. Claude Code runs in the separate `claude`
   // service. Do not install the Claude Code extension or CLI in this one.
-  "name": "sandbox editor (Claude runs elsewhere)",
+  "name": "${localWorkspaceFolderBasename}",
   "dockerComposeFile": "docker-compose.yml",
   "service": "editor",
   "workspaceFolder": "/workspace",
