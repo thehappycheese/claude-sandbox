@@ -12,7 +12,7 @@ VS Code puts sockets inside any container it attaches to, and those lead back to
 your machine. So Claude runs in a container VS Code never enters.
 
 Inside that container Claude gets a virtual machine with its own kernel, a
-generic CPU and virtual hardware, so it cannot read your machine's details. It
+generic CPU and virtual hardware, so it cannot read your machine's details (except disk usage, and timezone via file metadata in .git). It
 can still tell that it is in a VM, and whether your CPU is Intel or AMD.
 
 ## Setup
